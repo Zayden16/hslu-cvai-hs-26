@@ -1,0 +1,16 @@
+{
+  "squares_x": 9,
+  "squares_y": 6,
+  "square_mm": 28.320999999999998,
+  "marker_mm": 21.24075,
+  "origin_mm": [
+    21.039666666666665,
+    12.022666666666666
+  ],
+  "paper_mm": [
+    297.0,
+    210.0
+  ],
+  "dictionary": "DICT_5X5_250",
+  "kind": "charuco_board"
+}

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Photos and generated data stay out of git (share them via the dataset folder).
+data/
+datasets/
+*.jpg
+*.jpeg
+*.JPG
+debug/
+.DS_Store
+*.zip

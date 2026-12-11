@@ -1,0 +1,79 @@
+# Project journal
+
+Running log of milestones, decisions, problems and solutions. Newest entries at the bottom of each day.
+
+## 2026-12-11
+
+### Milestones
+- Repo initialised (`git init`). Python 3.12 venv in `.venv` (system Python is 3.9, too old). OpenCV 5.1, NumPy 2.5, PyTorch 2.15.
+- `pgm/` package for Person A, all core geometry written from scratch:
+  - `camera.py`: Rodrigues, OpenCV distortion model, iterative undistortion, `cameras.json` I/O.
+  - `lm.py`: Levenberg–Marquardt.
+  - `homography.py`: normalized DLT and geometric refinement.
+  - `zhang.py`: Zhang calibration (closed form + full refinement + parameter σ).
+  - `pnp.py`: planar/DLT PnP, RANSAC over whole markers, LM refinement.
+  - `targets.py`, `make_targets.py`: printable or on-screen ChArUco board and marker mat.
+  - `calibrate.py`, `estimate_poses.py`, `run_colmap.py`: CLIs.
+- Synthetic test suite: 15 tests, ~8 s, including end-to-end runs on rendered photos for both printed and on-screen targets. Results match `cv2.calibrateCamera` / `cv2.solvePnP` to within 0.01 px and 0.001 mm.
+- First real capture session (see below).
+
+### Decisions
+- **Conventions:** world frame = marker mat, millimetres, origin at the mat centre, Z up. Poses are world → camera. Pixel convention is OpenCV's (integer = pixel centre), so `cx_colmap = cx_opencv + 0.5`.
+- **Own vs. library code:** OpenCV is used only for ArUco/ChArUco detection, plus reference comparisons (`--compare-opencv`, tests).
+- **Markers:** dictionary `DICT_5X5_250`. Board uses ids 0–26, mat uses 100–107, so the two never get confused.
+- **Calibration model:** k3 is fixed to 0 by default. Views above 1 px RMS are dropped and the calibration is rerun.
+- **No printer** → targets shown on screens.
+  - Board on this MacBook: `targets/charuco_macbook.*`, 3024×1890 px so it fits below the notch in full-screen; squares 28.80 mm.
+  - Mat on an iPad Pro 11" (3rd gen): `targets/marker_mat_ipad.*`, 8 markers of 20.21 mm, 91 mm free centre. An iPad board also exists: `targets/charuco_ipad.*`.
+- **No camera/tripod** → handheld iPhone.
+- **No turntable** (it's at work) → the object and iPad stay still and the photographer walks around them. A static background is then fine for COLMAP, so no backdrop is needed.
+- **Insight:** the board's absolute size does not affect the intrinsics (planar calibration is scale invariant), so measuring the board on screen is optional. The mat marker size only sets the metric scale of the poses.
+
+### Capture session 1 (21:09–21:17)
+iPhone 17 Pro, main lens (24 mm equiv.), ProRAW DNG 48 MP, 94 photos in `~/Downloads`.
+
+| Photos | Content | Notes |
+|---|---|---|
+| IMG_1064–1120 (57) | Bread roll on iPad mat, iPad lying on a car tyre | 4 photos held differently (1114: rotated 180°; 1115, 1119: landscape) |
+| IMG_1121 | Ruler on the MacBook board | Telephoto (99 mm equiv.), excluded |
+| IMG_1122–1157 (36) | MacBook board for calibration | 1129 held in landscape |
+
+### Problems and solutions
+- **ProRAW DNGs, 48 MP, 6.7 GB in total; our tools read JPG only.**
+  Added `pgm/import_photos.py`: decodes with macOS `sips`, downsizes to 12 MP (3024×4032), writes JPG. Imported to `data/calib/` and `data/bread/images/`.
+- **Mixed EXIF orientations** (phone held differently). Intrinsics belong to the sensor layout, so all photos get the same rotation (the most common tag) and the tag is dropped. Geometry is consistent; the odd photos just look rotated. This also avoids COLMAP and OpenCV disagreeing about orientation.
+- **Telephoto photo in the set** → the import tool skips photos whose 35 mm-equivalent focal length differs from the majority.
+- **Focus was not locked:** the Apple `FocusPosition` tag varies 108–176 in calibration and 140–255 in the dataset. Focus breathing changes the focal length slightly from photo to photo. Unresolved for this session.
+- **Calibration photos blurred:** dim light, 1/33–1/40 s, ISO 250–500, handheld.
+  - ArUco detection fails on half of them: 18/36 usable.
+  - 12 of those exceed 1 px RMS → only **6 views** kept. RMS 0.84 px, corner coverage 43%.
+  - fx = 2863 px (EXIF-based estimate ≈ 2795 px); k1 = 0.20, k2 = −0.50, both poorly constrained.
+- **Poses: only 20/57 photos posed** at the 3 px RANSAC threshold.
+  - Diagnosis in progress: after a loose PnP fit, the per-marker reprojection errors are 2–8 px at 12 MP (markers are 160–350 px wide).
+  - Suspected causes: weak calibration (few blurry views, distortion poorly constrained), focus breathing, glare on the iPad.
+
+### Pose diagnosis (continued)
+- **Free homography test:** an 8-DoF plane→image fit, which absorbs any intrinsics error, still leaves 2–9 px RMS per photo (max 30 px). So the problem is mostly in the detections, not only the calibration.
+- **Causes found:**
+  - The bread roll (~10 cm) is larger than the 9 cm free centre. It covers markers, and partly covered markers are still detected with wrong corners (up to 25 px off).
+  - Lamp glare on the iPad.
+  - Motion blur.
+- **Corner refinement compared** (median homography residual): none 2.16 px, subpix 2.41 px (current), apriltag 2.93 px, contour 4.51 px. No method fixes it; this is the noise floor of these photos (~2 px at 12 MP).
+- **RANSAC threshold:** 3 px is too tight for blurry 12 MP photos. 5 px → 40/57 posed (median 2.3 px); 8 px → 44/57 (median 3.1 px).
+- **Self-calibration from the mat views** (53 views): RMS 4.3 px. Unusable because of the same outliers.
+- `run_colmap.py` fix: COLMAP 4.2 prints `-h` to stderr, so option detection now reads both streams. COLMAP 4.2.1 (CPU only, installed) is running on `data/bread`.
+
+### COLMAP reference + handover
+- **COLMAP 4.2.1 (Homebrew, CPU only):** 11.5 min for 57 photos (extraction 5 min, brute-force matching 6 min). **57/57 registered** in one model; fx 2937 (ours 2863, −2.5%).
+- **Fixes to `run_colmap.py`:**
+  - The default CPU matcher crashes in faiss (`inverted_list_context` assertion) → use `--SiftMatching.cpu_brute_force_matcher 1`.
+  - CPU mode is now automatic when COLMAP has no GPU support.
+  - It now converts the largest model, not `sparse/0` (here `0` had 2 images and `1` had 57).
+- **Final MVP poses:** `estimate_poses --thresh-px 5 --max-rms 3` → 38/57 posed, median 2.28 px.
+- **Ours vs. COLMAP** (similarity-aligned on 38 photos): median 0.92° / 3.3 mm, worst 4.9° / 17.5 mm, at ~270 mm distance.
+- **Decision:** hand iteration 1 to Philip (Person B) for the weekend as-is: `HANDOVER.md` plus a data zip. COLMAP → `cameras.json` conversion and alignment stay with Part B. All 57 frames in the metric frame will come from that.
+
+### Open / next
+- Retake: object smaller than 9 cm (or a bigger mat), lamp out of the iPad's reflection, AE/AF lock, faster shutter / more light, steadier calibration photos taken last.
+- Consider resolution-aware defaults for `--thresh-px` / `--max-rms` (3 px is too tight at 12 MP).
+- Person C needs a CUDA GPU for training (e.g. vast.ai); this Mac has none.
