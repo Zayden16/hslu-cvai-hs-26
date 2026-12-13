@@ -48,6 +48,8 @@ dataset/
   masks/*.png       object masks, same file stem as the image, 255 = object, 0 = background
   cameras.json      intrinsics + per-frame poses
   points.ply        initial point cloud (xyz + rgb)
+  cameras_colmap.json  COLMAP's poses converted into our frame (all registered photos)
+  split.json        train/test photos for the evaluation
 ```
 
 `cameras.json`:
@@ -133,7 +135,83 @@ OpenCV's `calibrateCamera` and `solvePnP` are used only by `--compare-opencv` an
 - Visual hull / space carving → `points.ply`.
 - Evaluation: PSNR/SSIM of our pipeline vs. COLMAP + gsplat, and pose error vs. COLMAP.
 
+#### Person B workflow
+
+0. **Synthetic dataset (optional).** It has the same layout as a real dataset, plus the ground truth in `truth/`. Every tool below can be checked against it.
+   ```bash
+   python -m pgm.make_synthetic data/synth        # 57 photos at 1512x2016, ~6 min on an M1 Pro
+   ```
+   - The scene copies the real capture: a bread roll larger than the free centre, the iPad marker ring, a dark tyre, a brown floor, lamp glare, and three photos held rotated.
+   - About a third of the photos get camera shake, so our marker poses fail on some of them, as in the real set.
+   - The calibration in `calib.json` is deliberately off (fx −2.5 %, cy +18 px).
+   - `cameras.json` comes from running `pgm.estimate_poses` on the renders.
+   - `colmap/sparse_txt` is a COLMAP-style model in a random frame and scale.
+1. **COLMAP → `cameras.json`.** This writes `cameras_colmap.json` with all registered photos in our frame (mm, Z up), plus `points_colmap.ply`.
+   ```bash
+   python -m pgm.colmap_to_cameras data/<name>    # aligns to data/<name>/cameras.json
+   ```
+   - The alignment is a similarity transform (Umeyama) on the camera centres of the photos both pose sets share. Outliers above 3× the median residual are dropped once.
+   - The tool prints how far our poses and COLMAP's differ after alignment.
+   - It also runs a self-check: COLMAP's own 2D observations are reprojected with the converted cameras. The error must match the one COLMAP stored. If it doesn't, a convention (quaternion order, +0.5 px, scale) is wrong.
+   - **The metric scale comes from our marker poses.** A focal length that is too small (ours: 2863 vs. COLMAP's 2937) puts our cameras too close, so the whole result shrinks by about as much. Use COLMAP's intrinsics for the marker poses and align again:
+     ```bash
+     python -m pgm.colmap_to_cameras data/<name> --calib-out data/<name>/calib_colmap.json
+     python -m pgm.estimate_poses data/<name> --calib data/<name>/calib_colmap.json --mat targets/marker_mat_ipad.json \
+         --thresh-px 5 --max-rms 3 --out data/<name>/cameras_kcolmap.json
+     python -m pgm.colmap_to_cameras data/<name> --align-to data/<name>/cameras_kcolmap.json
+     ```
+     On the synthetic set this cut the camera position error from 6.2 mm to 0.5 mm (see `journal.md`).
+2. **Frustums.** Each pose set gets its own colour. The thick edge is the top of the photo. `--links` joins the same photo in the first two sets.
+   ```bash
+   python -m pgm.show_cameras data/<name>/cameras.json data/<name>/cameras_colmap.json --links \
+       --points data/<name>/points.ply --out debug/cameras.png      # --show for an interactive window
+   ```
+3. **Masks and visual hull, in two passes.** The masks go to `masks/<stem>.png` (255 = object) and the hull to `points.ply` (surface voxels, mm, coloured from the photos).
+   ```bash
+   python -m pgm.masks data/<name> --cameras data/<name>/cameras_colmap.json --debug-dir debug/masks
+   python -m pgm.carve data/<name> --cameras data/<name>/cameras_colmap.json         # first hull
+   python -m pgm.masks data/<name> --cameras data/<name>/cameras_colmap.json --hull data/<name>/points.ply \
+       --debug-dir debug/masks
+   python -m pgm.carve data/<name> --cameras data/<name>/cameras_colmap.json         # final hull
+   ```
+   GrabCut is seeded from the geometry instead of a hand-drawn rectangle:
+   - Outside the projected carving box is background.
+   - White screen pixels and black marker cells are background.
+   - A small cylinder at the origin is object.
+
+   The box is generous, so dark background right behind the object (the tyre) can end up in a mask. The first hull is hardly affected by such a mask, because the other photos carve that region away. The second pass then only allows the object inside the hull's silhouette plus 2 %.
+
+   `carve` removes a voxel when it falls outside the mask in more than `--max-miss` photos (default 2). This tolerates a single bad mask or a slightly wrong pose. It prints:
+   - the hull's size and volume;
+   - a warning if the hull touches the box;
+   - for every photo, how well the hull's silhouette matches the mask (IoU). A photo below 0.9 has a bad mask or pose.
+
+   Check the overlays in `debug/masks`: green is the mask, yellow the allowed region, blue the core.
+
+   Don't run `run_colmap --masks` on a walk-around capture: the static background helps COLMAP there.
+4. **Frustums with the hull:** rerun step 2 with `--points data/<name>/points.ply`.
+5. **Evaluation.**
+   ```bash
+   python -m pgm.evaluate poses data/<name>/cameras_colmap.json data/<name>/cameras.json    # ours vs. COLMAP
+   python -m pgm.evaluate split data/<name> --every 8      # split.json: test photos the trainer must not see
+   python -m pgm.evaluate images <render dir> data/<name> --split data/<name>/split.json --masks data/<name>/masks
+   python -m pgm.evaluate masks data/synth/masks data/synth/truth/masks                    # synthetic only
+   ```
+
+| Module | Own implementation |
+|---|---|
+| `pgm/colmap_io.py` | COLMAP text model reader/writer, quaternion ↔ rotation matrix, COLMAP ↔ OpenCV intrinsics |
+| `pgm/align.py` | Umeyama similarity (with one trimming pass), pose transform, pose comparison |
+| `pgm/carve.py` | Voxel space carving with miss tolerance, fold-over-safe projection, surface normals and colouring, silhouette check |
+| `pgm/metrics.py` | PSNR, SSIM (Wang et al., matches `cv2.quality` to 1e-6), IoU |
+| `pgm/make_synthetic.py` | Sphere-traced renderer of the bread scene, fake COLMAP model |
+
+`pgm/masks.py` uses OpenCV's GrabCut, as suggested in the handover; the seeds and post-processing are our own.
+
 ### Person C: Gaussian splat trainer
+
+Start with [HANDOFF.md](HANDOFF.md): inputs from Part B, camera and pixel conventions, and how renders are evaluated.
+
 - Projection of 3D covariances to 2D.
 - Differentiable rasteriser in PyTorch (depth sorting, alpha compositing).
 - Training loop: L1 + SSIM loss, Adam, initialised from `points.ply`.

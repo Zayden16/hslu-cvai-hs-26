@@ -77,3 +77,61 @@ iPhone 17 Pro, main lens (24 mm equiv.), ProRAW DNG 48 MP, 94 photos in `~/Downl
 - Retake: object smaller than 9 cm (or a bigger mat), lamp out of the iPad's reflection, AE/AF lock, faster shutter / more light, steadier calibration photos taken last.
 - Consider resolution-aware defaults for `--thresh-px` / `--max-rms` (3 px is too tight at 12 MP).
 - Person C needs a CUDA GPU for training (e.g. vast.ai); this Mac has none.
+
+## 2026-12-13 (Part B, Philip)
+
+### Milestones
+- Branch `person-b`. The handover zip isn't on this machine yet, so all Part B tools were built and checked on a synthetic dataset with the same layout as `data/bread`.
+- **`pgm/make_synthetic.py`:** sphere-traced renderer of the real scene.
+  - Scene: bumpy bread roll (102 × 86 × 60 mm) with a cut on top, larger than the free centre; the iPad screen showing `marker_mat_ipad`; a dark tyre and a brown floor; lamp shadow and glare.
+  - Cameras: 57 on 3 rings at ~280 mm; 3 photos held rotated; camera shake on ~1/3 of the photos.
+  - Writes:
+    - `calib.json`, deliberately off: fx −2.5 %, cy +18 px, k1/k2 off.
+    - `cameras.json`, from `estimate_poses` run on the renders.
+    - A COLMAP-style text model in a random similarity frame.
+    - `truth/`: true poses, masks and shape.
+- **New modules:**
+  - `colmap_io.py`: COLMAP text I/O and quaternions.
+  - `align.py`: Umeyama, with one trimming pass.
+  - `colmap_to_cameras.py`: converter with a reprojection self-check.
+  - `show_cameras.py`: frustums.
+  - `masks.py`: GrabCut seeded from the geometry.
+  - `carve.py`: visual hull → `points.ply`.
+  - `metrics.py`: PSNR/SSIM/IoU.
+  - `evaluate.py`: poses, masks, split, images.
+- `tests/test_part_b.py`: 11 tests. The whole suite is 26 tests in ~12 s.
+- `HANDOFF.md` for Person C:
+  - Inputs: `cameras_colmap.json`, `points.ply`, `masks/`, `split.json`.
+  - Conventions: OpenCV poses, integer pixel centres, photos still distorted, millimetres.
+  - The evaluation protocol.
+
+### Results on data/synth (57 photos, 1512×2016)
+- **Our marker poses:** 52/57 posed. The 5 failures are shaken photos.
+- **Ours vs. COLMAP after alignment:** median 0.43° / 1.4 mm, worst 5.5° / 24 mm. The real set had median 0.92° / 3.3 mm, worst 4.9° / 17.5 mm.
+- **Converter self-check:** COLMAP's observations reprojected with the converted cameras give 1.28 px, against 1.43 px stored by COLMAP. So the conventions are right: quaternion `qw` first, +0.5 px, the scale applied to t.
+- **Converted COLMAP poses vs. truth:** 0.10°, but **6.2 mm** in camera position. The error is a scale error: the metric frame comes from our marker poses, and our fx is 2.5 % too small, so our cameras sit ~2 % too close.
+  - Rerunning `estimate_poses` with COLMAP's intrinsics (`colmap_to_cameras --calib-out`) and aligning again gives **0.13° / 0.5 mm**.
+- **Masks:**
+  - Pass 1: median IoU 0.996, but 2 of 57 masks failed (0.36, 0.45). The dark tyre behind the bread lay inside the projected box.
+  - The first hull flagged exactly those two masks (silhouette IoU 0.36 / 0.46).
+  - Pass 2, restricted to the hull's silhouette + 2 %: min 0.979, median 0.996.
+- **Visual hull (1 mm voxels, max 2 misses), against the true shape:**
+
+  | Inputs | IoU | Object kept |
+  |---|---|---|
+  | Perfect (true poses and masks) | 0.993 | 99.7 % |
+  | Our pipeline, with the COLMAP-K rescale | 0.974 | 99.8 % |
+  | Our pipeline, without it | 0.943 | 94.7 % |
+
+  The gap without the rescale is the ~2 % scale error.
+- **Own SSIM** matches `cv2.quality.QualitySSIM` to 1e-6; PSNR matches `cv2.PSNR` exactly.
+
+### Problems and solutions
+- **First renders eroded the silhouettes by ~1 mm.** The sphere tracer gave up on grazing rays after 150 steps, so the true masks were ~3 % too small and a perfect hull kept only 90 % of the object. Now: 600 steps, and near-hits at the end count as hits.
+- **Space carving with distortion:** `k2 < 0` folds points far outside the field of view back into the image. `carve.project_checked` rejects points beyond the image's undistorted radius before applying distortion. This matters for our real calibration (k2 = −0.50).
+- **`--max-miss`:** with few views (9), a tolerance of 2 inflates the hull by ~14 %. With 57 views it costs little and absorbs single bad masks. Default 2.
+
+### Open / next
+- Run everything on `data/bread` as soon as the zip is here; tune the masks on the real photos (shadows, glare, flour).
+- Recommend to Person A: compute the marker poses with COLMAP's intrinsics (or a better calibration) before aligning. This fixes the metric scale.
+- With Person C: agree on `split.json` (every 8th photo is a test photo) before training. `points.ply` is in mm.
