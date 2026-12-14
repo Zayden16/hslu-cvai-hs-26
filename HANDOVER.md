@@ -1,5 +1,7 @@
 # Handover to Person B (iteration 1 MVP)
 
+> Part A → B. Part B's tools are described in the README (Person B workflow); the handoff from B to C is in [HANDOFF.md](HANDOFF.md).
+
 Everything Part B needs to start: one dataset, camera poses from two sources, and the shared formats. The data is rough (first capture, see "Known issues"). It will be retaken later, but the formats won't change, so code written against it keeps working.
 
 ## Setup
