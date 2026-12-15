@@ -135,3 +135,105 @@ iPhone 17 Pro, main lens (24 mm equiv.), ProRAW DNG 48 MP, 94 photos in `~/Downl
 - Run everything on `data/bread` as soon as the zip is here; tune the masks on the real photos (shadows, glare, flour).
 - Recommend to Person A: compute the marker poses with COLMAP's intrinsics (or a better calibration) before aligning. This fixes the metric scale.
 - With Person C: agree on `split.json` (every 8th photo is a test photo) before training. `points.ply` is in mm.
+
+## 2026-12-15 (Part B on the real data, Person A)
+
+### Milestones
+- Pulled `person-b` (merged into `main` as PR #1). All 26 tests pass (~10 s).
+- Ran the full Person B workflow from the README on `data/bread`, the real capture, with no code changes. Runtime ~2 min.
+
+### Results on data/bread (57 photos, 3024×4032)
+- **Converter:** 57/57 photos in our frame. Aligned on 35 of 38 shared photos; IMG_1081, 1083 and 1116 were dropped as outliers. Ours vs. COLMAP: rotation median 0.89°, centre median 3.0 mm.
+- **Self-check:** reprojecting COLMAP's observations with the converted cameras gives a mean of 0.89 px, against COLMAP's own 0.76 px, so the conventions hold on real data too.
+- **Scale fix:** the marker poses were recomputed with COLMAP's intrinsics (`cameras_kcolmap.json`, fx 2937 instead of 2863), and `cameras_colmap.json` was aligned to them.
+- **Masks:** both passes ran; checked visually on all 57 overlays (`debug/realB/masks2`). The tyre and the iPad's edge stay outside the masks.
+- **Visual hull:** 143 cm³, 67 × 82 × 47 mm. `points.ply` has 10,373 surface points. Silhouette vs. mask IoU: median 0.969, min 0.895.
+- **split.json:** 49 train and 8 test photos, the ones listed in HANDOFF.md.
+
+### Problems
+- **IMG_1106 (IoU 0.895):** the mask leaves out the light crumb where the bite was taken, because GrabCut confuses it with the white screen. The hull is barely affected (`--max-miss 2` and the other views cover it). It matters for a masked loss on that photo. Fix later: a colour model for the crumb, or drop that photo from the masked loss.
+
+### Open / next
+- ~~Zip `data/bread` for Person C~~: not needed, we do Part C ourselves (next entry).
+
+## 2026-12-15 (Part C, Person A + C)
+
+### Milestones
+- **Own Gaussian splat trainer, plain PyTorch:**
+  - `pgm/splats.py`: parameters, SH up to degree 3, EWA projection.
+  - `pgm/rasterize.py`: tile rasteriser.
+  - `pgm/train_splats.py`: training, densify/prune, test renders and scores.
+  - `pgm/export_splats.py`: turntable video, WebGL2 viewer.
+- **GPU runs on Modal** (`modal_app.py`, workspace dspro1, volume `pgm-data`): uploads only changed inputs, trains on an L4, renders the video, downloads `splats/`.
+- `tests/test_part_c.py`, 4 tests:
+  - a rendered Gaussian lands where `pgm.camera.project` puts its centre;
+  - the EWA covariance matches 400 k projected samples (< 1.5 %);
+  - the tile rasteriser equals brute-force compositing, image and gradients;
+  - end to end on a synthetic sphere: about 33 dB on held-out views.
+  - The whole suite is 30 tests in ~16 s.
+- **First real run on data/bread:** 7000 steps at 756 × 1008, cropped to the mask; 10,373 → 25,189 Gaussians; 14.4 min on an L4 (8–11 it/s; MPS on the M6 does 6.5 it/s).
+
+  | Test photo | PSNR (mask) | SSIM (mask) |
+  |---|---|---|
+  | IMG_1064 | 32.45 | 0.912 |
+  | IMG_1072 | 32.96 | 0.926 |
+  | IMG_1080 | 29.40 | 0.912 |
+  | IMG_1088 | 30.47 | 0.916 |
+  | IMG_1096 | 29.57 | 0.898 |
+  | IMG_1104 | 21.51 | 0.716 |
+  | IMG_1112 | 33.66 | 0.940 |
+  | IMG_1120 | 24.86 | 0.875 |
+  | **mean** | **29.36** | **0.887** |
+
+### Decisions
+- **Masked training.** HANDOFF left masked vs. full image open; we chose masked. The hull only covers the bread, and the background (tyre, floor, room) is not what we want to reconstruct.
+  - A random background colour every step forces transparency outside the mask.
+  - Scores are inside the mask, shrunk by 2 px. Without the erosion, the edge pixels (bread blended with the photo's background vs. our white) cost several dB: 25.6 vs. 33 dB on the synthetic test.
+  - Added `--erode` and `ssim_mask` to `pgm.evaluate images`.
+- **Crop to the mask** with a 10 % margin and shift the principal point. The bread covers only 3–8 % of a photo, so this saves ~90 % of the pixels per step.
+- **Rasteriser without custom CUDA:** pairs (tile, Gaussian) are sorted, and tiles are grouped by Gaussian count into padded tensors (powers of two), so compositing is a cumprod and autograd does the backward pass. Grouping keeps padding below 2×.
+- **Densification gradient in NDC units of a full-frame loss** (the crop's mean loss is rescaled by crop area / frame area). That way 3DGS's threshold of 2e-4 keeps its meaning.
+- **3DGS's screen-size pruning is not used.** In the reference code it compares against statistics that were just reset, so it never fires.
+
+### Problems
+- **IMG_1104 (21.5 dB) and IMG_1120 (24.9 dB):** inside the mask both photos are darker than the render: 15 % and 10 %. The other test photos are within ±8 %. Exposure was not locked, and the model learns the average brightness. Visible in `debug/partC/test_views.jpg`. Fix in the capture (AE lock), or later per-photo exposure compensation in training.
+- **Modal image build** takes ~3 min the first time (torch + CUDA wheels), then it is cached.
+
+### Reference "COLMAP + gsplat" (same day)
+- `pgm/gsplat_reference.py`, method `gsplat` in `modal_app.py`.
+  - The standard 3DGS recipe on gsplat 1.5.3: `rasterization()` + `DefaultStrategy` with simple_trainer's learning rates.
+  - Inputs: COLMAP's poses and sparse points (`points_colmap.ply`, bread and background), the full undistorted photos, no masks.
+  - Scored with the same function as ours (`train_splats.score_test_views`), so the masks, erosion, resolution and test photos are identical.
+- **Same settings as our run 1** (0.25 scale, 7000 steps, densify until 3500, L4):
+
+  | | Ours | gsplat |
+  |---|---|---|
+  | PSNR (mask) | 29.36 dB | 29.48 dB |
+  | SSIM (mask) | 0.887 | 0.893 |
+  | Gaussians | 25,189 (bread only) | 211,818 (whole scene) |
+  | Training time | 14.4 min | 2.1 min |
+
+  - Our trainer is within 0.12 dB of gsplat. Per photo, the difference is ±1.3 dB either way.
+  - gsplat is about 7× faster (CUDA kernels vs. our plain PyTorch rasteriser) and also models the background.
+  - gsplat scores the same low values on IMG_1104 (21.2 dB) and IMG_1120 (24.9 dB). That confirms these two are a capture problem (exposure), not a trainer problem.
+- **Image build problems on Modal:**
+  - gsplat's prebuilt wheels exist only for Python 3.10, which Modal 1.7 no longer supports.
+  - Instead it is compiled from source on `nvidia/cuda:12.4.1-devel` with torch 2.4.1. That build needs `setuptools`/`wheel` (no build isolation) and `clang`.
+  - The first build takes about 8 minutes, then it is cached.
+
+- **The high-resolution runs were lost twice** (at step 14,000 / 12,500, then after 3 min). Each time the local `modal run` client was killed: here by the coding agent's job time limit, but a sleeping laptop or a network drop would do the same.
+  - A function called with `.remote()` from the local entrypoint is cancelled together with its client, even with `--detach`.
+  - Fix: `modal_app.py` now starts the job with `.spawn()`. With `modal run --detach`, the job survives the client; checked by killing the client, after which both jobs kept training.
+  - The new `--fetch` mode downloads a finished run.
+- **At run-1 settings, gsplat has about as many Gaussians on the bread as we do:** 31.9 k vs. 25.2 k inside the bread's box. The other 180 k model the background. So our densification is not lagging.
+
+- **gsplat at 0.5 scale / 30 k steps (H100, 7.9 min):** 29.13 dB / SSIM 0.864 inside the mask, 416 k Gaussians. Sharper than at 0.25 (individual oat flakes), but the scores are lower, because at twice the resolution there is more fine detail and noise to match. Scores are only comparable at the same resolution.
+- **The web viewer showed a single colour for the gsplat model.** Three causes, all fixed in `export_splats.py`:
+  - The view was centred on the mean of all Gaussians, which the background drags away from the bread. Now it centres on the point all photos look at (least squares over the optical axes) and starts at a real photo position.
+  - The shader did not clamp the projection Jacobian for splats far outside the view, unlike `pgm.splats.project`.
+  - 1,338 floaters sit 1–10 mm in front of the start camera. Their quads, millions of pixels wide, broke GPU clipping and filled the screen. Now the shader uses a 10 mm near plane (like `render`) and skips splats wider than 4× the window.
+  - New `--crop-radius` keeps only the splats near the object.
+
+### Open / next
+- High-resolution comparison: our `splats_hq` (0.5 scale, 30 k steps) is still running; then compare with `gsplat_hq`.
+- A run with `cameras.json` (our own poses, 38 photos) for the own-vs-COLMAP comparison.

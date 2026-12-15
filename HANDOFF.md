@@ -10,7 +10,9 @@ What the Gaussian splat trainer gets from Part B, the conventions it has to resp
 | Masks (GrabCut seeded from the geometry, two passes) | done, tested on synthetic photos only |
 | Visual hull → `points.ply` | done, tested |
 | Evaluation: train/test split, PSNR/SSIM, pose error | done, tested; needs your renders |
-| **Real dataset (`data/bread`)** | **not processed yet.** The handover zip wasn't on B's machine. |
+| **Real dataset (`data/bread`)** | processed 2026-12-15 (see `journal.md`): 57/57 posed, hull IoU vs. masks median 0.969 |
+| **Part C: our splat trainer** | done 2026-12-15 (`pgm/train_splats.py`, README "Person C workflow"): masked, test PSNR 29.4 dB / SSIM 0.887 inside the mask |
+| Reference "COLMAP + gsplat" | done 2026-12-15 (`pgm/gsplat_reference.py`, `modal run modal_app.py --method gsplat`): 29.5 dB / 0.893 inside the mask, same settings as ours |
 
 All tools were built and checked on a synthetic copy of the real scene. That dataset has the same file layout, plus the ground truth in `truth/` (details in `journal.md`, 2026-12-13). Once the real data is processed, B sends a zip with the files below. The formats won't change, so you can start on the synthetic set now.
 
@@ -71,7 +73,7 @@ python -m pgm.evaluate split data/synth                      # -> split.json
 
 ## Background
 
-`points.ply` covers only the bread, but the photos also show the iPad, the tyre and the floor. Pick one approach with B before the reference run, so both runs are evaluated the same way:
+`points.ply` covers only the bread, but the photos also show the iPad, the tyre and the floor. **Decided (2026-12-15): masked.** Our trainer uses a random background colour outside the mask, and the reference run is scored inside the mask too. The two options were:
 
 - **Masked:** apply the loss only inside the masks, with a fixed or random background colour. Report PSNR inside the mask (`--masks`).
 - **Full image:** add `points_colmap.ply` to the initialisation so the background gets Gaussians too. Report the full-image PSNR/SSIM.
@@ -81,13 +83,14 @@ python -m pgm.evaluate split data/synth                      # -> split.json
 - **Test photos:** `split.json` makes every 8th photo (sorted by name, starting with the first) a test photo. On the real data these are IMG_1064, 1072, 1080, 1088, 1096, 1104, 1112 and 1120, so 8 test and 49 train. They must not be used for training or densification.
 - **Renders:** render each test view and save it as PNG under the photo's stem (`IMG_1064.png`). Then:
   ```bash
-  python -m pgm.evaluate images renders/ data/bread --split data/bread/split.json --masks data/bread/masks --csv eval.csv
+  python -m pgm.evaluate images renders/ data/bread --split data/bread/split.json --masks data/bread/masks --erode 2 --csv eval.csv
   ```
-  Photos are resized to the render size (INTER_AREA). The output is per-image PSNR, SSIM and PSNR inside the mask, plus their means.
+  Photos are resized to the render size (INTER_AREA). The output is per-image PSNR and SSIM, over the full image and inside the mask, plus their means.
+- **Comparable numbers:** PSNR and SSIM inside the mask (`psnr_mask`, `ssim_mask`), with the mask shrunk by 2 px (`--erode 2`) at the render size of 756 × 1008. The edge pixels mix bread and background, so a render on a different background would be penalised there. The full-image numbers mean nothing for masked training. `pgm.train_splats` does all of this itself, against undistorted test photos (`splats/eval/gt`).
 - **SSIM:** the same as in the 3DGS loss (Wang et al., 11×11 Gaussian window, σ = 1.5, K1 = 0.01, K2 = 0.03, mean over RGB). `pgm.metrics.ssim` matches `cv2.quality` to 1e-6. Using the same definition in your loss keeps the numbers comparable.
-- **Reference "COLMAP + gsplat":**
-  - Train gsplat on the same photos with COLMAP's model (`colmap/sparse/1`), leaving out the same 8 test photos. If you use gsplat's own every-n-th test option, check that it picks exactly the photos in `split.json`.
-  - Render at the same resolution and evaluate the same way.
+- **Reference "COLMAP + gsplat":** `modal run modal_app.py --dataset data/bread --method gsplat` (`pgm/gsplat_reference.py`).
+  - It trains gsplat on the same train photos, with COLMAP's poses and sparse points, on full images (standard 3DGS, no masks).
+  - It scores the test views with the same function as our trainer.
 - **Poses:** `python -m pgm.evaluate poses <ref> <est>` reports rotation and camera-centre error after a similarity alignment.
 
 ## Known limitations
@@ -96,6 +99,6 @@ python -m pgm.evaluate split data/synth                      # -> split.json
 - **Hull colours** are averaged over frontal views, so they are slightly blurry. Fine as a starting point.
 - **Metric scale:** the frame's scale comes from our marker poses. Our calibration's fx is ~2.5 % too small, so absolute sizes can be ~2 % off. Rendering is unaffected, because poses and points are consistent. The fix is in README, Person B workflow, step 1.
 - **Masks** were tuned on synthetic photos. Real shadows, glare or flour may still need adjusting; `debug/masks` shows overlays.
-- A CUDA GPU is needed for training (see `journal.md`); this Mac has none.
+- GPU work runs on Modal (`modal_app.py`). Our trainer is plain PyTorch, so it also runs locally on MPS or the CPU, just slower.
 
 Questions → Person B (Philip).

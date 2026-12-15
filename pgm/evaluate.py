@@ -12,7 +12,9 @@ masks:  IoU of every predicted mask with the reference mask of the same name.
 split:  every n-th photo (sorted by name, starting with the first) becomes a test photo. The
         Gaussian splat trainer must not see test photos; PSNR/SSIM are measured on them only.
 images: PSNR and SSIM of rendered images against the photos with the same file stem. Photos are
-        resized to the render size if they differ. With --masks, PSNR is also given inside the mask.
+        resized to the render size if they differ. With --masks, PSNR and SSIM are also given inside
+        the mask. --erode N drops a band of N pixels along the mask's edge: those pixels mix object
+        and background, so a render on a different background would be penalised there.
 """
 from __future__ import annotations
 
@@ -112,20 +114,25 @@ def cmd_images(a) -> None:
         if a.masks:
             m = cv2.imread(str(a.masks / f"{stem}.png"), cv2.IMREAD_GRAYSCALE)
             if m is not None:
-                m = cv2.resize(m, (r.shape[1], r.shape[0]), interpolation=cv2.INTER_NEAREST) > 127
+                m = cv2.resize(m, (r.shape[1], r.shape[0]), interpolation=cv2.INTER_NEAREST)
+                if a.erode:
+                    m = cv2.erode(m, np.ones((3, 3), np.uint8), iterations=a.erode)
+                m = m > 127
                 row["psnr_mask"] = psnr(r, g, mask=m)
+                row["ssim_mask"] = ssim(r, g, mask=m)
         rows.append(row)
         print(f"  {stem:<22} PSNR {row['psnr']:6.2f} dB  SSIM {row['ssim']:.4f}"
-              + (f"  PSNR(mask) {row['psnr_mask']:6.2f} dB" if "psnr_mask" in row else ""))
+              + (f"  PSNR(mask) {row['psnr_mask']:6.2f} dB  SSIM(mask) {row['ssim_mask']:.4f}"
+                 if "psnr_mask" in row else ""))
     if not rows:
         raise SystemExit("no render/photo pairs found")
-    for key in ("psnr", "ssim", "psnr_mask"):
+    for key in ("psnr", "ssim", "psnr_mask", "ssim_mask"):
         v = [r[key] for r in rows if key in r]
         if v:
             print(f"{key:>9}: mean {np.mean(v):.4f} over {len(v)} images")
     if a.csv:
         with open(a.csv, "w", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=["photo", "psnr", "ssim", "psnr_mask"])
+            w = csv.DictWriter(fh, fieldnames=["photo", "psnr", "ssim", "psnr_mask", "ssim_mask"])
             w.writeheader()
             w.writerows(rows)
         print(f"wrote {a.csv}")
@@ -160,7 +167,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("renders", type=Path, help="folder of rendered images, named like the photos")
     p.add_argument("dataset", type=Path)
     p.add_argument("--split", type=Path, help="only the test photos of this split.json")
-    p.add_argument("--masks", type=Path, help="mask folder for an extra PSNR inside the object")
+    p.add_argument("--masks", type=Path, help="mask folder for an extra PSNR and SSIM inside the object")
+    p.add_argument("--erode", type=int, default=0,
+                   help="shrink the masks by this many pixels (at the render size) before scoring")
     p.add_argument("--csv", type=Path)
     p.set_defaults(func=cmd_images)
 

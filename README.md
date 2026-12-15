@@ -210,13 +210,59 @@ OpenCV's `calibrateCamera` and `solvePnP` are used only by `--compare-opencv` an
 
 ### Person C: Gaussian splat trainer
 
-Start with [HANDOFF.md](HANDOFF.md): inputs from Part B, camera and pixel conventions, and how renders are evaluated.
+[HANDOFF.md](HANDOFF.md) describes the inputs from Part B, the camera and pixel conventions, and how renders are evaluated.
 
-- Projection of 3D covariances to 2D.
-- Differentiable rasteriser in PyTorch (depth sorting, alpha compositing).
-- Training loop: L1 + SSIM loss, Adam, initialised from `points.ply`.
-- Densification and pruning.
-- Export to `.ply`, a turntable video and a web viewer.
+#### Person C workflow
+
+All GPU work runs on [Modal](https://modal.com). One-time setup: `pip install modal && modal token new`.
+
+1. **Train on a GPU.** This uploads the dataset's inputs to the Modal volume `pgm-data` (only files that changed), trains on an L4, renders the turntable video, and downloads everything to `data/<name>/splats/`.
+   ```bash
+   modal run modal_app.py --dataset data/<name>                                   # 7000 steps
+   modal run modal_app.py --dataset data/<name> --args "--iters 30000" --run splats_30k --gpu A10G
+   ```
+   For long runs, add `--detach` after `modal run`. Without it, Modal cancels the GPU job when your laptop sleeps or loses the network. If the local client is gone when a detached job finishes, download the results with `modal run modal_app.py --dataset data/<name> --run <run> --fetch`.
+
+   The same trainer runs locally too, on Apple's MPS or the CPU: `python -m pgm.train_splats data/<name>`. Useful for quick checks with `--iters 500 --scale 0.125`.
+2. **Results** in `data/<name>/splats/`:
+   - `splats.ply`: the trained model, in the `.ply` layout of the 3DGS reference code (positions in mm, log scales, logit opacities, SH degree 3). Viewers such as SuperSplat open it.
+   - `eval.csv`: PSNR and SSIM of the 8 test photos, inside the mask.
+   - `eval/renders`: the test views as rendered. `eval/gt`: the same views from the undistorted photos.
+   - `turntable.mp4`: a full circle around the object.
+   - `train.json`: the settings, the number of Gaussians and the training time.
+3. **Web viewer.** This writes one HTML file with the splats embedded. Open it in any browser with WebGL2; no server needed.
+   ```bash
+   python -m pgm.export_splats viewer data/<name>/splats/splats.ply --cameras data/<name>/cameras_colmap.json
+   ```
+   With `--cameras`, the viewer starts at a real photo position and orbits around the point all photos look at. For a model trained on full photos (the gsplat reference), add `--crop-radius 100` to keep only the splats within 100 mm of the object. The background is only correct as seen from the photo positions; from outside the ring of cameras it turns into streaks.
+4. **Video only**, for example at a different elevation (GPU, so on Modal by default; locally add `--device mps`):
+   ```bash
+   python -m pgm.export_splats video data/<name>/splats/splats.ply --elevation 15 --out debug/low.mp4
+   ```
+
+How the training works (`python -m pgm.train_splats --help` lists every option):
+- **Data.** The photos and masks are undistorted, scaled to `--scale` (default 0.25, so 756 × 1008), and cropped to the mask with a margin. The principal point moves with the crop.
+- **Masked training.** Pixels outside the mask are replaced by a random colour every step, and the render uses the same colour as its background. Gaussians therefore have to stay transparent outside the object, and only the object is modelled.
+- **Loss and optimiser** as in 3DGS: 0.8 L1 + 0.2 (1 − SSIM), Adam with the paper's learning rates. The position learning rate is scaled by the scene size and decays exponentially. The SH degree goes up by one every 1000 steps, to 3.
+- **Densification** every 100 steps until half the run: a Gaussian whose average 2D position gradient is above 2e-4 is cloned if it is small (≤ 1 % of the scene size) and split in two if it is large. Nearly transparent Gaussians are pruned, and from the first opacity reset (step 3000) very large ones too.
+- **Evaluation.** The test photos from `split.json` are rendered full-frame on white and scored inside their masks, shrunk by 2 px. Edge pixels mix bread and background, and the background isn't modelled.
+
+| Module | Own implementation |
+|---|---|
+| `pgm/splats.py` | Gaussian parameters, spherical harmonics, projection of the 3D covariance to 2D (EWA: J W Σ Wᵀ Jᵀ), `.ply` I/O |
+| `pgm/rasterize.py` | Differentiable tile rasteriser in plain PyTorch: tile binning, depth sort, front-to-back alpha compositing; autograd gives the backward pass |
+| `pgm/train_splats.py` | Data loading, masked L1 + SSIM training, densify / clone / split / prune, opacity reset, test renders |
+| `pgm/export_splats.py` | Turntable video, WebGL2 viewer (EWA projection in the vertex shader, CPU depth sort) |
+| `modal_app.py` | GPU runs on Modal |
+
+**Reference "COLMAP + gsplat".** `modal run modal_app.py --dataset data/<name> --method gsplat` trains with the gsplat library (`pgm/gsplat_reference.py`) and writes `data/<name>/gsplat/`, scored exactly like our trainer.
+- Same data and splits, but with COLMAP's sparse points as initialisation and full images without masks.
+- gsplat's `rasterization()` and `DefaultStrategy`, with simple_trainer's settings.
+- The same `--scale` and `--iters` options as ours, so you can run both at matching settings.
+
+## Presentation
+
+`presentation/index.html` is a reveal.js deck (~10 min, reveal.js vendored, works offline). Open it in a browser; press **S** for speaker notes with a time budget per slide, **F** for full screen.
 
 ## Capture tips
 

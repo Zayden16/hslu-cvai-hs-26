@@ -3,4 +3,5 @@ opencv-contrib-python>=4.8
 torch>=2.1
 plyfile>=1.0
 matplotlib>=3.7
+modal>=1.0  # GPU runs on modal.com (modal_app.py)
 pytest>=7
