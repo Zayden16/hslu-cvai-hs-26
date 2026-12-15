@@ -11,3 +11,6 @@ datasets/
 debug/
 .DS_Store
 *.zip
+
+# The presentation ships its own images.
+!presentation/img/*.jpg

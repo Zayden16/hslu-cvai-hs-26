@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<title>Photogrammetrie von Grund auf: ein Brötli in 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="vendor/reveal/reset.css">
+<link rel="stylesheet" href="vendor/reveal/reveal.css">
+<style>
+  :root {
+    --paper: #f6f4ef;
+    --ink: #151515;
+    --muted: #6d685f;
+    --rule: #d6d0c4;
+    --red: #d62718;
+    --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino", Georgia, serif;
+  }
+  .reveal-viewport, .reveal { background: var(--paper); }
+  .reveal { font-family: var(--sans); color: var(--ink); font-size: 22px; -webkit-font-smoothing: antialiased; }
+  .reveal .slides { text-align: left; }
+  .reveal .slides section { padding: 46px 72px 0; box-sizing: border-box; height: 720px; }
+  .reveal h1, .reveal h2 { font-family: var(--sans); font-weight: 700; letter-spacing: -0.028em; line-height: 1.04; margin: 0; }
+  .reveal h1 { font-size: 72px; }
+  .reveal h2 { font-size: 44px; max-width: 1040px; margin-bottom: 30px; }
+  .reveal p { margin: 0 0 12px; line-height: 1.42; }
+  .reveal b { font-weight: 700; }
+  .reveal code { font-family: "SF Mono", Menlo, monospace; font-size: 0.86em; }
+
+  .reveal hr.top { border: 0; border-top: 2px solid var(--ink); margin: 0 0 22px; }
+
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); column-gap: 28px; align-items: start; }
+  .c3 { grid-column: span 3; } .c4 { grid-column: span 4; } .c5 { grid-column: span 5; } .c6 { grid-column: span 6; }
+  .c7 { grid-column: span 7; } .c8 { grid-column: span 8; } .c12 { grid-column: span 12; }
+
+  .reveal img, .reveal video, .reveal svg { display: block; max-width: 100%; height: auto; margin: 0; }
+  .reveal .h420 { max-height: 450px; width: auto; }
+  .reveal .h400 { max-height: 440px; width: auto; }
+  .reveal .h360 { max-height: 400px; width: auto; }
+  .cap { font-size: 13px; color: var(--muted); margin-top: 8px; line-height: 1.35; }
+  .lead { font-size: 21px; color: var(--ink); max-width: 760px; }
+  .muted { color: var(--muted); }
+
+  /* ruled list */
+  ul.ruled { list-style: none; margin: 0; padding: 0; }
+  ul.ruled li { border-top: 1px solid var(--rule); padding: 11px 0 12px; font-size: 19px; line-height: 1.35; }
+  ul.ruled li:last-child { border-bottom: 1px solid var(--rule); }
+  ul.ruled li b { display: block; font-size: 19px; margin-bottom: 2px; }
+
+  /* figures */
+  .num { font-size: 60px; font-weight: 700; letter-spacing: -0.035em; line-height: 1; }
+  .num.red { color: var(--red); }
+  .num small { display: block; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--muted); margin-top: 6px; line-height: 1.3; }
+  .num + .num { margin-top: 26px; }
+
+  /* overview steps */
+  .steps { display: grid; grid-template-columns: repeat(5, 1fr); column-gap: 22px; margin-top: 10px; }
+  .steps.three { grid-template-columns: repeat(3, 1fr); column-gap: 36px; }
+  .steps.three p { font-size: 18px; }
+  .steps div { border-top: 1px solid var(--ink); padding-top: 12px; }
+  .steps h3 { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 6px; }
+  .steps p { font-size: 16px; color: var(--muted); line-height: 1.35; margin: 0; }
+
+  .formula { font-family: var(--serif); font-style: italic; font-size: 25px; margin: 4px 0 4px; }
+  ol.method { list-style: none; margin: 0; padding: 0; }
+  ol.method li { border-top: 1px solid var(--rule); padding: 10px 0 12px; font-size: 18px; line-height: 1.35; }
+  ol.method li b { display: block; font-size: 19px; }
+
+  table.res { border-collapse: collapse; width: 100%; font-size: 16px; font-variant-numeric: tabular-nums; }
+  table.res th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 0 10px 8px 0; border-bottom: 1px solid var(--ink); }
+  table.res td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--rule); }
+  table.res td.r, table.res th.r { text-align: right; }
+  table.res tr.ours td { font-weight: 700; }
+
+  /* title */
+  .title-meta { position: absolute; left: 72px; bottom: 48px; font-size: 15px; line-height: 1.6; }
+  .title-meta .muted { font-size: 13px; }
+
+  .reveal .slide-number { background: none; color: var(--muted); font: 500 13px var(--sans); right: 72px; bottom: 22px; }
+  .reveal .slide-number a { color: inherit; text-decoration: none; }
+  .reveal .progress { color: var(--red); height: 3px; }
+</style>
+</head>
+<body>
+<div class="reveal"><div class="slides">
+
+<!-- Titel -->
+<section>
+  <div class="grid" style="height:600px; align-items:center">
+    <div class="c6">
+      <p class="muted" style="font-size:15px; margin-bottom:22px">HSLU · Computer Vision &amp; AI · HS26</p>
+      <h1>Photogrammetrie<br>von Grund auf</h1>
+      <p class="lead" style="margin-top:26px">Wie aus 57 Handyfotos ein Brötli in 3D wird, mit selbst geschriebenem Code.</p>
+    </div>
+    <div class="c6"><img src="img/hero.png" alt="Gerendertes Brötli aus unserem Gaussian-Splatting-Modell" style="max-height:520px; margin-left:auto"></div>
+  </div>
+  <div class="title-meta">Yazdan Musa, Philip Baumann, Daniel Polgar<br><span class="muted">Dezember 2026</span></div>
+  <aside class="notes">~20 s. Das Bild rechts ist kein Foto, sondern ein Rendering aus unserem Modell. Am Ende sehen wir, wie es entstanden ist.</aside>
+</section>
+
+<!-- Die Frage -->
+<section>
+  <hr class="top">
+  <h2>Ein Foto ist flach. Für 3D müssen wir<br>drei Dinge über jedes Foto wissen.</h2>
+  <div class="steps three">
+    <div><h3>Wie die Linse abbildet</h3><p>Brennweite, Bildmitte, Verzeichnung. Ohne sie zeigt ein Pixel in die falsche Richtung.</p></div>
+    <div><h3>Wo die Kamera stand</h3><p>Position und Blickrichtung für jedes der 57 Fotos, in Millimetern.</p></div>
+    <div><h3>Welche Pixel Brötli sind</h3><p>Erst wenn Vordergrund und Hintergrund getrennt sind, lässt sich die Form herausschneiden.</p></div>
+  </div>
+  <p class="lead" style="margin-top:44px">Danach lernt ein Modell aus Tausenden von 3D-Gaussverteilungen, genau diese Fotos nachzuzeichnen. Das ist Gaussian Splatting.</p>
+  <aside class="notes">~40 s. Das ist der rote Faden. Drei Teilprobleme, jedes mit einer klassischen Methode aus der Vorlesung, und am Schluss ein lernendes Modell. Alles selbst implementiert; COLMAP und gsplat nutzen wir nur, um uns zu überprüfen.</aside>
+</section>
+
+<!-- Aufnahme -->
+<section>
+  <hr class="top">
+  <h2>Kein Drucker, kein Drehteller, kein Stativ:<br>Die Targets kommen auf Bildschirme</h2>
+  <div class="grid">
+    <div class="c4"><img class="h420" src="img/setup.jpg" alt="Brötli auf dem Markerring des iPads"><p class="cap">Brötli auf dem iPad, das einen Ring aus ArUco-Markern zeigt</p></div>
+    <div class="c8"><img src="img/capture_sheet.jpg" alt="Kontaktabzug des Datensatzes"><p class="cap">57 Fotos aus der Hand, auf drei Höhen rund um das Brötli. Das Kalibriermuster lief auf dem MacBook.</p></div>
+  </div>
+  <aside class="notes">~40 s. Geplant waren gedruckte Muster und ein Drehteller. Wir hatten beides nicht. Also: Muster auf Bildschirme, deren Feldgrösse wir mit dem Massstab gemessen haben, und mit dem iPhone um eine ruhende Szene herumgehen. Ein Abend, eine Aufnahme.</aside>
+</section>
+
+<!-- Linse -->
+<section>
+  <hr class="top">
+  <h2>Zuerst die Linse: Ein flaches Muster<br>aus vielen Winkeln verrät die Brennweite</h2>
+  <div class="grid">
+    <div class="c7"><img class="h400" src="img/calib_detect.jpg" alt="Erkannte ChArUco-Ecken auf dem MacBook-Bildschirm"><p class="cap">ChArUco-Ecken, erkannt auf dem MacBook-Bildschirm</p></div>
+    <div class="c5">
+      <p class="formula">x ≃ K [R | t] X</p>
+      <p style="font-size:18px">Jede Ansicht des ebenen Musters liefert eine Homographie. Aus mehreren Homographien folgt K in geschlossener Form (Zhang 2000), danach verfeinert Levenberg–Marquardt K und die Verzeichnung gemeinsam.</p>
+      <div class="num red" style="margin-top:22px">2,5 %<small>Abweichung unserer Brennweite zu COLMAP, aus 6 brauchbaren Ansichten</small></div>
+    </div>
+  </div>
+  <aside class="notes">~50 s. Die Lochkamera mit Verzeichnung. Zhangs Trick: Ein ebenes Muster hat Z gleich null, darum ist jede Ansicht eine Homographie, und jede Homographie gibt zwei Gleichungen für K. Unsere Implementierung haben wir zuerst an synthetischen Boards getestet. Im Abendlicht blieben sechs scharfe Ansichten; die Brennweite liegt trotzdem auf 2,5 % bei COLMAP.</aside>
+</section>
+
+<!-- Kamera -->
+<section>
+  <hr class="top">
+  <h2>Dann die Kamera: Bekannte Marker<br>verraten, wo sie stand</h2>
+  <div class="grid">
+    <div class="c7"><img class="h400" src="img/poses.jpg" alt="Posenschätzung mit eingezeichneten Achsen"><p class="cap">Links: Marker erkannt, Koordinatenachsen eingezeichnet. Rechts: Das Brötli verdeckt die Hälfte.</p></div>
+    <div class="c5">
+      <p style="font-size:18px">Die Ecken der acht Marker kennen wir in Millimetern. Ihre Pixelpositionen im Foto bestimmen Rotation und Position der Kamera: das Perspective-n-Point-Problem, gelöst mit DLT und Levenberg–Marquardt.</p>
+      <div class="num red" style="margin-top:22px">0,9°<small>Median-Abweichung zu COLMAP, bei 3 mm Position</small></div>
+      <div class="num">38 / 57<small>Fotos, in denen genug Marker sichtbar sind</small></div>
+    </div>
+  </div>
+  <aside class="notes">~50 s. PnP: 3D-Punkte bekannt, 2D-Punkte gemessen, gesucht sind R und t. Wo genug Marker sichtbar sind, sind wir auf unter ein Grad genau. Das Brötli ist aber grösser als die freie Mitte der Matte; bei tiefen Ansichten verdeckt es zu viele Marker. Für diese 19 Fotos brauchen wir einen zweiten Weg.</aside>
+</section>
+
+<!-- COLMAP -->
+<section>
+  <hr class="top">
+  <h2>COLMAP füllt die Lücken,<br>und plötzlich ist das Brötli da</h2>
+  <div class="grid">
+    <div class="c8"><img class="h400" src="img/colmap_sparse.jpg" alt="COLMAP-Punktwolke mit beiden Kamerasätzen"><p class="cap">Blau: Kameras von COLMAP. Rot: unsere. In der Mitte 12'800 Punkte vom Brötli.</p></div>
+    <div class="c4">
+      <p style="font-size:18px">COLMAP findet alle 57 Posen, aber in einem eigenen Koordinatensystem ohne Massstab. Eine Ähnlichkeitstransformation (Umeyama) über die gemeinsamen Kamerazentren bringt alles in unsere Millimeter.</p>
+      <p class="muted" style="font-size:16px; margin-top:14px">Die Probe: Die Punkte der Marker landen flach auf der Ebene Z = 0, obwohl wir sie für die Ausrichtung nie benutzt haben.</p>
+    </div>
+  </div>
+  <aside class="notes">~40 s. Der erste Moment, in dem wir das Brötli in 3D gesehen haben. Rot und Blau liegen fast aufeinander: Unsere Posen und die von COLMAP stimmen überein. Ab hier arbeiten wir mit den 57 Posen von COLMAP in unserem Koordinatensystem.</aside>
+</section>
+
+<!-- Hülle -->
+<section>
+  <hr class="top">
+  <h2>Was ist Brötli? 57 Silhouetten<br>schnitzen die Form aus einem Block</h2>
+  <div class="grid">
+    <div class="c6"><img class="h360" src="img/mask_example.jpg" alt="Foto, Maske und Freisteller"><p class="cap">GrabCut trennt Brötli und Hintergrund, gestartet aus der bekannten Geometrie</p></div>
+    <div class="c6"><img class="h360" src="img/hull.jpg" alt="Visual Hull des Brötlis"><p class="cap">Visual Hull: 1,4 Millionen Voxel von 1 mm, übrig bleibt 67 × 82 × 47 mm</p></div>
+  </div>
+  <p style="margin-top:20px; font-size:18px; max-width:980px">Jede Maske ist ein Kegel im Raum. Ein Voxel, das in mehr als zwei Fotos ausserhalb der Maske landet, fliegt raus. Der Biss bleibt sichtbar, weil man ihn von vielen Seiten im Umriss sieht.</p>
+  <aside class="notes">~50 s. Das ist Philips Teil. Er hatte unsere Fotos anfangs nicht und hat darum eine synthetische Brötli-Szene mit bekannter Wahrheit gerendert und alles daran entwickelt. Auf den echten Fotos lief es ohne Änderung: Die Silhouetten der Hülle passen im Median zu 97 % auf die Masken.</aside>
+</section>
+
+<!-- Splatting -->
+<section>
+  <hr class="top">
+  <h2>Eine Hülle ist noch kein Foto:<br>Das Brötli wird zu Tausenden Gaussverteilungen</h2>
+  <div class="grid">
+    <div class="c5">
+      <svg viewBox="0 0 400 300" width="460" height="345" aria-label="Kacheln mit projizierten Gaussverteilungen">
+        <g stroke="#d6d0c4" stroke-width="1">
+          <line x1="0" y1="0" x2="400" y2="0"/><line x1="0" y1="60" x2="400" y2="60"/><line x1="0" y1="120" x2="400" y2="120"/>
+          <line x1="0" y1="180" x2="400" y2="180"/><line x1="0" y1="240" x2="400" y2="240"/><line x1="0" y1="300" x2="400" y2="300"/>
+          <line x1="0" y1="0" x2="0" y2="300"/><line x1="80" y1="0" x2="80" y2="300"/><line x1="160" y1="0" x2="160" y2="300"/>
+          <line x1="240" y1="0" x2="240" y2="300"/><line x1="320" y1="0" x2="320" y2="300"/><line x1="400" y1="0" x2="400" y2="300"/>
+        </g>
+        <g fill-opacity="0.55">
+          <ellipse cx="150" cy="140" rx="95" ry="48" transform="rotate(-18 150 140)" fill="#8a4a20"/>
+          <ellipse cx="230" cy="150" rx="70" ry="34" transform="rotate(25 230 150)" fill="#c77a3a"/>
+          <ellipse cx="185" cy="100" rx="40" ry="22" transform="rotate(8 185 100)" fill="#e8b779"/>
+          <ellipse cx="270" cy="205" rx="55" ry="20" transform="rotate(-30 270 205)" fill="#6b3a1c"/>
+          <ellipse cx="110" cy="205" rx="35" ry="16" transform="rotate(35 110 205)" fill="#b8692e"/>
+          <ellipse cx="300" cy="95" rx="28" ry="14" transform="rotate(-50 300 95)" fill="#e0a15f"/>
+        </g>
+        <rect x="160" y="120" width="80" height="60" fill="none" stroke="#d62718" stroke-width="2.5"/>
+        <text x="246" y="135" font-family="Helvetica Neue, Helvetica, Arial" font-size="12" fill="#d62718">eine Kachel</text>
+      </svg>
+      <p class="cap">Projizierte Gaussverteilungen über dem Kachelraster des Bildes</p>
+    </div>
+    <div class="c7">
+      <ol class="method">
+        <li><b>Jede Gaussverteilung</b>hat Position, Form (Kovarianz Σ), Farbe und Deckkraft. Wir starten mit den 10'000 Punkten der Hülle.</li>
+        <li><b>Projektion ins Bild (EWA)</b>Aus der 3D-Kovarianz wird eine Ellipse<span class="formula" style="display:block">Σ′ = J W Σ Wᵀ Jᵀ</span></li>
+        <li><b>Mischen von vorne nach hinten</b>pro Kachel von 16 × 16 Pixeln, nach Tiefe sortiert<span class="formula" style="display:block">C = Σᵢ cᵢ αᵢ Πⱼ&lt;ᵢ (1 − αⱼ)</span></li>
+      </ol>
+    </div>
+  </div>
+  <aside class="notes">~60 s. Gaussian Splatting nach Kerbl et al. 2023. Jede Gaussverteilung wird mit der Jacobi-Matrix der Projektion zur Ellipse im Bild. Der Rasterisierer teilt das Bild in Kacheln, sortiert die Ellipsen pro Kachel nach Tiefe und mischt sie von vorne nach hinten. Das Ganze ist reines PyTorch, ohne eigenen CUDA-Code.</aside>
+</section>
+
+<!-- Training -->
+<section>
+  <hr class="top">
+  <h2>Das Modell lernt, indem es<br>die Fotos immer wieder nachzeichnet</h2>
+  <div class="grid">
+    <div class="c6">
+      <svg viewBox="0 0 440 300" width="500" height="340" aria-label="Trainingsschleife" font-family="Helvetica Neue, Helvetica, Arial">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#151515"/></marker></defs>
+        <g font-size="15" fill="#151515">
+          <rect x="20" y="30" width="170" height="64" fill="none" stroke="#151515"/><text x="105" y="58" text-anchor="middle" font-weight="700">Rendern</text><text x="105" y="78" text-anchor="middle" font-size="12" fill="#6d685f">aus der Pose eines Fotos</text>
+          <rect x="250" y="30" width="170" height="64" fill="none" stroke="#151515"/><text x="335" y="58" text-anchor="middle" font-weight="700">Vergleichen</text><text x="335" y="78" text-anchor="middle" font-size="12" fill="#6d685f">0,8 L1 + 0,2 (1 − SSIM)</text>
+          <rect x="250" y="200" width="170" height="64" fill="none" stroke="#151515"/><text x="335" y="228" text-anchor="middle" font-weight="700">Gradienten</text><text x="335" y="248" text-anchor="middle" font-size="12" fill="#6d685f">via Autograd</text>
+          <rect x="20" y="200" width="170" height="64" fill="none" stroke="#d62718" stroke-width="2"/><text x="105" y="228" text-anchor="middle" font-weight="700">Anpassen</text><text x="105" y="248" text-anchor="middle" font-size="12" fill="#6d685f">Adam, klonen, teilen</text>
+        </g>
+        <g stroke="#151515" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+          <line x1="192" y1="62" x2="246" y2="62"/><line x1="335" y1="96" x2="335" y2="196"/>
+          <line x1="248" y1="232" x2="194" y2="232"/><line x1="105" y1="198" x2="105" y2="98"/>
+        </g>
+        <text x="220" y="150" text-anchor="middle" font-size="13" fill="#6d685f">7000 bis 30'000 Mal</text>
+      </svg>
+    </div>
+    <div class="c6">
+      <ul class="ruled">
+        <li><b>Wo der Fehler gross ist, wachsen Gaussverteilungen nach</b>Kleine werden geklont, grosse geteilt, durchsichtige entfernt.</li>
+        <li><b>Nur das Brötli zählt</b>Ausserhalb der Maske steht bei jedem Schritt eine andere Zufallsfarbe. Das Modell kann sie nicht lernen und bleibt dort durchsichtig.</li>
+        <li><b>Nur rechnen, wo das Brötli ist</b>Jedes Foto wird aufs Brötli zugeschnitten: rund 90 % weniger Pixel. Gerechnet wird auf GPUs von Modal.</li>
+      </ul>
+    </div>
+  </div>
+  <aside class="notes">~50 s. Weil jeder Schritt im Rasterisierer differenzierbar ist, liefert Autograd die Gradienten für Position, Form, Farbe und Deckkraft. Die Tests vergleichen Bild und Gradienten mit einem einfachen Brute-Force-Renderer. Der Trick mit dem zufälligen Hintergrund: Was ausserhalb der Maske liegt, ändert sich jeden Schritt, also lohnt es sich nur, dort durchsichtig zu sein.</aside>
+</section>
+
+<!-- Prototypen -->
+<section>
+  <hr class="top">
+  <h2>Der Weg dorthin:<br>eine Kugel, ein unscharfes Brötli, Nadeln</h2>
+  <div class="grid">
+    <div class="c7">
+      <img src="img/proto_sphere.jpg" alt="Test mit synthetischer Kugel">
+      <p class="cap">Zuerst eine synthetische Kugel, um Projektion und Konventionen zu prüfen: 33 dB auf ungesehenen Ansichten.</p>
+      <img src="img/proto_600steps.jpg" alt="Erster echter Lauf nach 600 Schritten" style="margin-top:18px">
+      <p class="cap">Dann 600 Schritte auf dem echten Brötli, auf dem Laptop: unscharf, aber die Form stimmt.</p>
+    </div>
+    <div class="c5"><img class="h360" src="img/proto_needles.jpg" alt="Nadelartefakte beim Hineinzoomen"><p class="cap">Hineingezoomt zerfällt das Modell in Nadeln: Wir hatten mit einem Viertel der Fotoauflösung trainiert, feinere Details hat es nie gesehen.</p></div>
+  </div>
+  <aside class="notes">~40 s. Ehrlich erzählt: Die erste vollständige Version sah in Trainingsgrösse gut aus. Erst beim Hineinzoomen im Viewer kamen die Nadeln. Die Lösung ist, in der Auflösung zu trainieren, in der man das Modell anschauen will.</aside>
+</section>
+
+<!-- Resultate -->
+<section>
+  <hr class="top">
+  <h2>Gleichauf mit der Referenz:<br>0,12 dB hinter gsplat</h2>
+  <div class="grid">
+    <div class="c7"><img class="h400" src="img/ours_vs_gsplat.jpg" alt="Foto, unser Render, gsplat-Render"><p class="cap">Testfotos, die keines der Modelle im Training gesehen hat</p></div>
+    <div class="c5">
+      <table class="res">
+        <tr><th>innerhalb der Maske</th><th class="r">PSNR</th><th class="r">SSIM</th></tr>
+        <tr class="ours"><td>Unser Modell</td><td class="r">29,36 dB</td><td class="r">0,887</td></tr>
+        <tr><td>COLMAP + gsplat</td><td class="r">29,48 dB</td><td class="r">0,893</td></tr>
+      </table>
+      <p style="font-size:17px; margin-top:20px">Gleiche Fotos, gleiche Bewertung. gsplat ist mit eigenen CUDA-Kernels siebenmal schneller und modelliert auch den Raum: 212'000 Gaussverteilungen gegenüber unseren 25'000.</p>
+    </div>
+  </div>
+  <aside class="notes">~50 s. Jedes achte Foto haben wir zurückgehalten. Beide Modelle rendern diese Ansichten, und wir messen PSNR und SSIM innerhalb der Maske. Unser reines PyTorch liegt 0,12 dB hinter der optimierten Bibliothek. Beide verlieren auf denselben zwei Fotos, die dunkler belichtet sind; dazu gleich mehr.</aside>
+</section>
+
+<!-- Ergebnis -->
+<section>
+  <hr class="top">
+  <h2>Das Ergebnis</h2>
+  <div class="grid">
+    <div class="c6"><video class="h400" src="media/turntable.mp4" autoplay loop muted playsinline></video><p class="cap">Eine Umdrehung, gerendert mit unserem Rasterisierer</p></div>
+    <div class="c6"><img class="h400" src="img/viewer_ours.jpg" alt="Unser WebGL-Viewer"><p class="cap">Im Browser drehbar: eigener WebGL-Viewer, der dieselbe Projektion im Vertex-Shader rechnet</p></div>
+  </div>
+  <aside class="notes">~30 s. Wenn die Zeit reicht: den Viewer live öffnen und das Brötli drehen.</aside>
+</section>
+
+<!-- Fazit -->
+<section>
+  <hr class="top">
+  <h2>Die grössten Fehler entstehen<br>bei der Aufnahme, nicht im Code</h2>
+  <div class="grid">
+    <div class="c7">
+      <ul class="ruled">
+        <li><b>Belichtung fixieren</b>Zwei Testfotos sind 10 bis 15 % dunkler. Beide Modelle verlieren dort 5 bis 8 dB.</li>
+        <li><b>Bei hellem Licht kalibrieren</b>Mehr scharfe Ansichten, genauere Brennweite.</li>
+        <li><b>Objekt kleiner als die freie Mitte</b>Dann sieht jedes Foto genug Marker, und wir brauchen COLMAP nicht mehr.</li>
+        <li><b>In der Zielauflösung trainieren</b>Sonst zerfällt das Modell beim Hineinzoomen.</li>
+      </ul>
+    </div>
+    <div class="c5"><img class="h360" src="img/gsplat_floaters.jpg" alt="Hintergrund eines Modells aus ganzen Bildern, von aussen gesehen"><p class="cap">Darum trainieren wir maskiert: Ein Modell aus ganzen Bildern stimmt nur von dort, wo fotografiert wurde.</p></div>
+  </div>
+  <aside class="notes">~40 s. Der Code hält mit der Referenz mit; was uns Punkte kostet, ist die Aufnahme. Nächster Schritt: neu fotografieren mit fixierter Belichtung und einem kleineren Objekt, damit unsere eigenen Posen für alle Fotos reichen.</aside>
+</section>
+
+</div></div>
+<script src="vendor/reveal/reveal.js"></script>
+<script src="vendor/reveal/plugin/notes.js"></script>
+<script>
+  Reveal.initialize({ hash: true, controls: false, progress: true, slideNumber: "c/t", center: false,
+                      width: 1280, height: 720, margin: 0, transition: "fade", transitionSpeed: "fast",
+                      plugins: [RevealNotes] });
+</script>
+</body>
+</html>
