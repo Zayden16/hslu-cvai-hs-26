@@ -2,8 +2,6 @@
 
     python -m pgm.export_splats video  data/bread/splats/splats.ply      # -> turntable.mp4 next to the .ply
     python -m pgm.export_splats viewer data/bread/splats/splats.ply      # -> viewer.html next to the .ply
-    python -m pgm.export_splats viewer data/bread/splats/splats.ply --cameras data/bread/cameras_colmap.json \
-        --out presentation/media/splats.js                               # -> data for the live viewer on the slide
 
 video:  renders a full circle around the object (world Z is up) with our rasteriser. Distance and
         elevation default to the median of the photos' cameras (--cameras); the focal length is
@@ -145,14 +143,11 @@ def cmd_viewer(a) -> None:
     rgba = (torch.cat([rgb, alpha[keep, None]], dim=1) * 255 + 0.5).byte()
     meta = {"n": int(keep.sum()), "center": centre.tolist(), "distance": dist, "elevation": elev,
             "azimuth": azim, "fov": 40.0, "radius": radius}
-    poscov_b64 = base64.b64encode(pos_cov.numpy().astype("<f4").tobytes()).decode()
-    rgba_b64 = base64.b64encode(rgba.numpy().tobytes()).decode()
+    html = (VIEWER_HTML.replace("__META__", json.dumps(meta))
+            .replace("__POSCOV__", base64.b64encode(pos_cov.numpy().astype("<f4").tobytes()).decode())
+            .replace("__RGBA__", base64.b64encode(rgba.numpy().tobytes()).decode()))
     out = a.out or a.ply.with_name("viewer.html")
-    if out.suffix == ".js":  # data only, for presentation/splat-viewer.js (a <script> also loads from file://)
-        out.write_text("window.SPLATS = " + json.dumps({"meta": meta, "poscov": poscov_b64, "rgba": rgba_b64}) + ";\n")
-    else:
-        out.write_text(VIEWER_HTML.replace("__META__", json.dumps(meta))
-                       .replace("__POSCOV__", poscov_b64).replace("__RGBA__", rgba_b64))
+    out.write_text(html)
     print(f"wrote {out} ({meta['n']} splats, {out.stat().st_size / 1e6:.1f} MB)")
 
 
@@ -347,7 +342,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("ply", type=Path)
     p.add_argument("--cameras", type=Path, help="cameras.json for the initial view (centre, distance, elevation)")
     p.add_argument("--crop-radius", type=float, help="keep only Gaussians this close to the object centre (mm)")
-    p.add_argument("--out", type=Path, help="viewer.html (default, next to the .ply), or a .js file with only the data")
+    p.add_argument("--out", type=Path)
     p.set_defaults(func=cmd_viewer)
 
     a = ap.parse_args(argv)
