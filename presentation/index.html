@@ -46,6 +46,10 @@
   ul.ruled li { border-top: 1px solid var(--rule); padding: 11px 0 12px; font-size: 19px; line-height: 1.35; }
   ul.ruled li:last-child { border-bottom: 1px solid var(--rule); }
   ul.ruled li b { display: block; font-size: 19px; margin-bottom: 2px; }
+  ul.row { list-style: none; margin: 26px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 28px; }
+  ul.row.two { grid-template-columns: repeat(2, 1fr); margin-top: 20px; }
+  ul.row li { border-top: 1px solid var(--rule); padding-top: 10px; font-size: 18px; line-height: 1.35; }
+  ul.row li b { display: block; font-size: 19px; margin-bottom: 2px; }
 
   /* figures */
   .num { font-size: 60px; font-weight: 700; letter-spacing: -0.035em; line-height: 1; }
@@ -71,6 +75,12 @@
   table.res td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--rule); }
   table.res td.r, table.res th.r { text-align: right; }
   table.res tr.ours td { font-weight: 700; }
+
+  /* live splat viewer (splat-viewer.js); without data the screenshot inside stays */
+  .splat-box.live { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #fff; cursor: grab; }
+  .splat-box.live.dragging { cursor: grabbing; }
+  .splat-box canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .splat-hint { position: absolute; left: 12px; bottom: 9px; font-size: 12px; color: var(--muted); pointer-events: none; user-select: none; }
 
   /* title */
   .title-meta { position: absolute; left: 72px; bottom: 48px; font-size: 15px; line-height: 1.6; }
@@ -157,10 +167,14 @@
   <hr class="top">
   <h2>COLMAP füllt die Lücken,<br>und plötzlich ist das Brötli da</h2>
   <div class="grid">
-    <div class="c8"><img class="h400" src="img/colmap_sparse.jpg" alt="COLMAP-Punktwolke mit beiden Kamerasätzen"><p class="cap">Blau: Kameras von COLMAP. Rot: unsere. In der Mitte 12'800 Punkte vom Brötli.</p></div>
+    <div class="c8"><img class="h400" src="img/colmap_sparse.jpg" alt="COLMAP-Punktwolke mit beiden Kamerasätzen"><p class="cap">Blau: COLMAP-Kameras · Rot: unsere · Mitte: 12'800 Punkte vom Brötli</p></div>
     <div class="c4">
-      <p style="font-size:18px">COLMAP findet alle 57 Posen, aber in einem eigenen Koordinatensystem ohne Massstab. Eine Ähnlichkeitstransformation (Umeyama) über die gemeinsamen Kamerazentren bringt alles in unsere Millimeter.</p>
-      <p class="muted" style="font-size:16px; margin-top:14px">Die Probe: Die Punkte der Marker landen flach auf der Ebene Z = 0, obwohl wir sie für die Ausrichtung nie benutzt haben.</p>
+      <ul class="ruled">
+        <li><b>COLMAP</b>alle 57 Posen gefunden</li>
+        <li><b>Problem</b>eigenes Koordinatensystem, kein Massstab</li>
+        <li><b>Lösung: Umeyama</b>Ähnlichkeitstransformation über gemeinsame Kamerazentren → unsere Millimeter</li>
+        <li><b>Probe</b>Markerpunkte flach auf Z = 0, nie zur Ausrichtung benutzt</li>
+      </ul>
     </div>
   </div>
   <aside class="notes">~40 s. Der erste Moment, in dem wir das Brötli in 3D gesehen haben. Rot und Blau liegen fast aufeinander: Unsere Posen und die von COLMAP stimmen überein. Ab hier arbeiten wir mit den 57 Posen von COLMAP in unserem Koordinatensystem.</aside>
@@ -171,10 +185,14 @@
   <hr class="top">
   <h2>Was ist Brötli? 57 Silhouetten<br>schnitzen die Form aus einem Block</h2>
   <div class="grid">
-    <div class="c6"><img class="h360" src="img/mask_example.jpg" alt="Foto, Maske und Freisteller"><p class="cap">GrabCut trennt Brötli und Hintergrund, gestartet aus der bekannten Geometrie</p></div>
-    <div class="c6"><img class="h360" src="img/hull.jpg" alt="Visual Hull des Brötlis"><p class="cap">Visual Hull: 1,4 Millionen Voxel von 1 mm, übrig bleibt 67 × 82 × 47 mm</p></div>
+    <div class="c6"><img class="h360" src="img/mask_example.jpg" alt="Foto, Maske und Freisteller"><p class="cap">GrabCut: Brötli vs. Hintergrund, Start aus bekannter Geometrie</p></div>
+    <div class="c6"><img class="h360" src="img/hull.jpg" alt="Visual Hull des Brötlis"><p class="cap">Visual Hull: 1,4 Mio. Voxel à 1 mm → übrig 67 × 82 × 47 mm</p></div>
   </div>
-  <p style="margin-top:20px; font-size:18px; max-width:980px">Jede Maske ist ein Kegel im Raum. Ein Voxel, das in mehr als zwei Fotos ausserhalb der Maske landet, fliegt raus. Der Biss bleibt sichtbar, weil man ihn von vielen Seiten im Umriss sieht.</p>
+  <ul class="row">
+    <li><b>Maske = Kegel</b>Silhouette in den Raum projiziert</li>
+    <li><b>Schnitzen</b>Voxel ausserhalb von ≥ 3 Masken → raus</li>
+    <li><b>Biss bleibt</b>von vielen Seiten im Umriss sichtbar</li>
+  </ul>
   <aside class="notes">~50 s. Das ist Philips Teil. Er hatte unsere Fotos anfangs nicht und hat darum eine synthetische Brötli-Szene mit bekannter Wahrheit gerendert und alles daran entwickelt. Auf den echten Fotos lief es ohne Änderung: Die Silhouetten der Hülle passen im Median zu 97 % auf die Masken.</aside>
 </section>
 
@@ -286,10 +304,14 @@
   <hr class="top">
   <h2>Das Ergebnis</h2>
   <div class="grid">
-    <div class="c6"><video class="h400" src="media/turntable.mp4" autoplay loop muted playsinline></video><p class="cap">Eine Umdrehung, gerendert mit unserem Rasterisierer</p></div>
-    <div class="c6"><img class="h400" src="img/viewer_ours.jpg" alt="Unser WebGL-Viewer"><p class="cap">Im Browser drehbar: eigener WebGL-Viewer, der dieselbe Projektion im Vertex-Shader rechnet</p></div>
+    <div class="c6"><video class="h400" src="media/turntable.mp4" autoplay loop muted playsinline></video></div>
+    <div class="c6"><div id="splat-viewer" class="splat-box" data-prevent-swipe><img class="h400" src="img/viewer_ours.jpg" alt="Unser WebGL-Viewer"></div></div>
   </div>
-  <aside class="notes">~30 s. Wenn die Zeit reicht: den Viewer live öffnen und das Brötli drehen.</aside>
+  <ul class="row two">
+    <li><b>Turntable</b>eine Umdrehung · gerendert mit unserem Rasterisierer</li>
+    <li><b>Eigener WebGL-Viewer</b>im Browser drehbar · dieselbe Projektion im Vertex-Shader</li>
+  </ul>
+  <aside class="notes">~30 s. Das Brötli rechts ist live: mit der Maus ziehen dreht es, scrollen zoomt, Doppelklick setzt die Ansicht zurück. Danach wie gewohnt mit der Pfeiltaste weiter.</aside>
 </section>
 
 <!-- Fazit -->
@@ -318,5 +340,7 @@
                       width: 1280, height: 720, margin: 0, transition: "fade", transitionSpeed: "fast",
                       plugins: [RevealNotes] });
 </script>
+<script src="media/splats.js"></script>
+<script src="splat-viewer.js"></script>
 </body>
 </html>
