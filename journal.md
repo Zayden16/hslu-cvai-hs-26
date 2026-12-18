@@ -234,6 +234,17 @@ iPhone 17 Pro, main lens (24 mm equiv.), ProRAW DNG 48 MP, 94 photos in `~/Downl
   - 1,338 floaters sit 1–10 mm in front of the start camera. Their quads, millions of pixels wide, broke GPU clipping and filled the screen. Now the shader uses a 10 mm near plane (like `render`) and skips splats wider than 4× the window.
   - New `--crop-radius` keeps only the splats near the object.
 
+- **High resolution, ours vs. gsplat** (0.5 scale = 1512 × 2016, 30 k steps, densify until 15 k, H100, same 8 test photos):
+
+  | Run | PSNR (mask) | SSIM (mask) | Gaussians | Time |
+  |---|---|---|---|---|
+  | Ours (`splats_hq`) | 28.75 dB | 0.859 | 33,026 | 49.5 min |
+  | gsplat (`gsplat_hq`) | 29.13 dB | 0.864 | 416,499 | 7.9 min |
+
+  - The gap grows from 0.12 to 0.38 dB at the higher resolution. Most of it comes from IMG_1064 (29.6 vs. 33.0 dB); on IMG_1104 and IMG_1120 we are ahead.
+  - In the close-up (`debug/partC/hq_closeup.jpg`) individual oat flakes are sharp in both. Ours is slightly softer, and the needles from run 1 are gone at this zoom.
+  - Our densification nearly stops after step 7000 (33 k Gaussians), while gsplat keeps adding Gaussians until step 15,000. That's the next thing to look at for the remaining gap.
+
 ### Open / next
-- High-resolution comparison: our `splats_hq` (0.5 scale, 30 k steps) is still running; then compare with `gsplat_hq`.
+- Find out why our densification stalls at high resolution (gradient threshold vs. crop normalisation).
 - A run with `cameras.json` (our own poses, 38 photos) for the own-vs-COLMAP comparison.

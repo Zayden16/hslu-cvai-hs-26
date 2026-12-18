@@ -265,38 +265,23 @@
   <aside class="notes">~50 s. Weil jeder Schritt im Rasterisierer differenzierbar ist, liefert Autograd die Gradienten für Position, Form, Farbe und Deckkraft. Die Tests vergleichen Bild und Gradienten mit einem einfachen Brute-Force-Renderer. Der Trick mit dem zufälligen Hintergrund: Was ausserhalb der Maske liegt, ändert sich jeden Schritt, also lohnt es sich nur, dort durchsichtig zu sein.</aside>
 </section>
 
-<!-- Prototypen -->
+<!-- Hohe Auflösung -->
 <section>
   <hr class="top">
-  <h2>Der Weg dorthin:<br>eine Kugel, ein unscharfes Brötli, Nadeln</h2>
-  <div class="grid">
+  <h2>In doppelter Auflösung sind die Nadeln weg,<br>und wir bleiben nah dran</h2>
+  <img src="img/hq_closeup.jpg" alt="Ausschnitt in voller Auflösung: Foto, unser Modell, gsplat" style="max-height:330px; width:auto">
+  <p class="cap">Ausschnitt eines Testfotos, gerendert in 1512 × 2016 und 1,4-fach vergrössert</p>
+  <div class="grid" style="margin-top:18px">
     <div class="c7">
-      <img src="img/proto_sphere.jpg" alt="Test mit synthetischer Kugel">
-      <p class="cap">Zuerst eine synthetische Kugel, um Projektion und Konventionen zu prüfen: 33 dB auf ungesehenen Ansichten.</p>
-      <img src="img/proto_600steps.jpg" alt="Erster echter Lauf nach 600 Schritten" style="margin-top:18px">
-      <p class="cap">Dann 600 Schritte auf dem echten Brötli, auf dem Laptop: unscharf, aber die Form stimmt.</p>
-    </div>
-    <div class="c5"><img class="h360" src="img/proto_needles.jpg" alt="Nadelartefakte beim Hineinzoomen"><p class="cap">Hineingezoomt zerfällt das Modell in Nadeln: Wir hatten mit einem Viertel der Fotoauflösung trainiert, feinere Details hat es nie gesehen.</p></div>
-  </div>
-  <aside class="notes">~40 s. Ehrlich erzählt: Die erste vollständige Version sah in Trainingsgrösse gut aus. Erst beim Hineinzoomen im Viewer kamen die Nadeln. Die Lösung ist, in der Auflösung zu trainieren, in der man das Modell anschauen will.</aside>
-</section>
-
-<!-- Resultate -->
-<section>
-  <hr class="top">
-  <h2>Gleichauf mit der Referenz:<br>0,12 dB hinter gsplat</h2>
-  <div class="grid">
-    <div class="c7"><img class="h400" src="img/ours_vs_gsplat.jpg" alt="Foto, unser Render, gsplat-Render"><p class="cap">Testfotos, die keines der Modelle im Training gesehen hat</p></div>
-    <div class="c5">
       <table class="res">
-        <tr><th>innerhalb der Maske</th><th class="r">PSNR</th><th class="r">SSIM</th></tr>
-        <tr class="ours"><td>Unser Modell</td><td class="r">29,36 dB</td><td class="r">0,887</td></tr>
-        <tr><td>COLMAP + gsplat</td><td class="r">29,48 dB</td><td class="r">0,893</td></tr>
+        <tr><th>1512 × 2016, 30'000 Schritte, innerhalb der Maske</th><th class="r">PSNR</th><th class="r">SSIM</th><th class="r">Gaussians</th></tr>
+        <tr class="ours"><td>Unser Modell</td><td class="r">28,75 dB</td><td class="r">0,859</td><td class="r">33'000</td></tr>
+        <tr><td>COLMAP + gsplat</td><td class="r">29,13 dB</td><td class="r">0,864</td><td class="r">416'000</td></tr>
       </table>
-      <p style="font-size:17px; margin-top:20px">Gleiche Fotos, gleiche Bewertung. gsplat ist mit eigenen CUDA-Kernels siebenmal schneller und modelliert auch den Raum: 212'000 Gaussverteilungen gegenüber unseren 25'000.</p>
     </div>
+    <div class="c5"><p style="font-size:17px">Die einzelnen Haferflocken sind bei beiden scharf. Bei höherer Auflösung zählt jedes Detail, darum sinken beide Werte leicht.</p></div>
   </div>
-  <aside class="notes">~50 s. Jedes achte Foto haben wir zurückgehalten. Beide Modelle rendern diese Ansichten, und wir messen PSNR und SSIM innerhalb der Maske. Unser reines PyTorch liegt 0,12 dB hinter der optimierten Bibliothek. Beide verlieren auf denselben zwei Fotos, die dunkler belichtet sind; dazu gleich mehr.</aside>
+  <aside class="notes">~40 s. Die Lösung für die Nadeln: doppelte Auflösung, 30'000 Schritte auf einer H100. Im Ausschnitt sieht man jede Haferflocke, bei uns wie bei gsplat. Der Abstand wächst auf 0,38 dB; unser Modell hört nach etwa 7000 Schritten auf, neue Gaussverteilungen hinzuzufügen. Das ist der nächste Punkt, den wir anschauen.</aside>
 </section>
 
 <!-- Ergebnis -->
